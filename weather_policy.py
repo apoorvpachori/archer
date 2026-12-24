@@ -24,12 +24,25 @@ class WeatherPolicy(nn.Module):
 
     def forward(self, state):
         """Encode the weather as two features, then return ten logits."""
+        inputs = self.network[0].weight.new_tensor(self._features(state))
+        return self.network(inputs)
+
+    @staticmethod
+    def _features(state):
         if type(state) is not int or state not in (WeatherArcherEnv.WINDY, WeatherArcherEnv.CLEAR):
             raise ValueError("State must be WINDY (0) or CLEAR (1).")
+        return [1.0, 0.0] if state == WeatherArcherEnv.WINDY else [0.0, 1.0]
 
-        features = [1.0, 0.0] if state == WeatherArcherEnv.WINDY else [0.0, 1.0]
-        inputs = self.network[0].weight.new_tensor(features)
-        return self.network(inputs)
+    def action_log_probabilities(self, states, actions):
+        """Rescore recorded actions with CURRENT weights, without sampling."""
+        if not states or len(states) != len(actions):
+            raise ValueError("Provide equally sized, nonempty states and actions.")
+        if any(type(action) is not int or not 0 <= action <= WeatherArcherEnv.WAIT for action in actions):
+            raise ValueError("Actions must be integers from 0 through 9.")
+        inputs = self.network[0].weight.new_tensor([self._features(state) for state in states])
+        logits = self.network(inputs)
+        action_indices = torch.tensor(actions, dtype=torch.long, device=logits.device)
+        return Categorical(logits=logits).log_prob(action_indices)
 
     def action_distribution(self, state):
         """Let PyTorch convert the logits into a categorical distribution."""
